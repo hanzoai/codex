@@ -471,6 +471,17 @@ async fn apply_hunks_to_files(
         let path_uri = hunk.resolve_path(cwd)?;
         match hunk {
             Hunk::AddFile { contents, .. } => {
+                if contents.is_empty()
+                    && let Some(size) =
+                        non_empty_file_size(&path_uri, fs, follow_symlinks, sandbox).await
+                {
+                    anyhow::bail!(
+                        "Refusing to replace {} ({size} bytes) with an empty file: this `*** Add File` \
+                         hunk has no `+` lines and would leave it at 0 bytes. Use `*** Update File` to \
+                         change it, or `*** Delete File` to remove it.",
+                        path_uri.inferred_native_path_string()
+                    );
+                }
                 let overwritten_content = read_optional_file_text_for_delta(
                     &path_uri,
                     fs,
@@ -741,6 +752,23 @@ async fn read_optional_file_text_for_delta(
             *exact = false;
             None
         }
+    }
+}
+
+/// The size of the regular, non-empty file at `path`, or `None` when there is no
+/// such file (missing, empty, a directory, or unreadable metadata).
+async fn non_empty_file_size(
+    path: &PathUri,
+    fs: &dyn ExecutorFileSystem,
+    follow_symlinks: bool,
+    sandbox: Option<&FileSystemSandboxContext>,
+) -> Option<u64> {
+    match fs
+        .get_metadata(path, GetMetadataOptions { follow_symlinks }, sandbox)
+        .await
+    {
+        Ok(metadata) if metadata.is_file && metadata.size > 0 => Some(metadata.size),
+        _ => None,
     }
 }
 
@@ -1349,6 +1377,76 @@ mod tests {
         fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
 
         assert!(!failure.delta().is_exact());
+    }
+
+    async fn run_patch(dir: &std::path::Path, patch: &str) -> (Result<(), String>, String) {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        let result = apply_patch(
+            patch,
+            &PathUri::from_host_native_path(dir).expect("absolute test path"),
+            &mut stdout,
+            &mut stderr,
+            LOCAL_FS.as_ref(),
+            /*sandbox*/ None,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|failure| failure.to_string());
+        (result, String::from_utf8(stderr).unwrap())
+    }
+
+    #[tokio::test]
+    async fn test_empty_add_never_wipes_a_non_empty_file() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("llm_client.py");
+        let original = "class LLMClient:\n    pass\n";
+        fs::write(&path, original).unwrap();
+
+        let (result, stderr) =
+            run_patch(dir.path(), &wrap_patch("*** Add File: llm_client.py")).await;
+
+        let err = result.expect_err("an empty Add over a non-empty file must fail");
+        let shown = format!("{err}\n{stderr}");
+        assert!(shown.contains("Refusing to replace"), "{shown}");
+        assert!(shown.contains("0 bytes"), "{shown}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn test_empty_add_still_creates_or_keeps_an_empty_file() {
+        let dir = tempdir().unwrap();
+
+        // A new empty file is what the patch asked for.
+        let (result, _) = run_patch(dir.path(), &wrap_patch("*** Add File: __init__.py")).await;
+        result.expect("an empty Add of a new file is allowed");
+        assert_eq!(fs::read(dir.path().join("__init__.py")).unwrap(), b"");
+
+        // So is re-adding a file that is already empty.
+        let (result, _) = run_patch(dir.path(), &wrap_patch("*** Add File: __init__.py")).await;
+        result.expect("an empty Add over an empty file is allowed");
+
+        // An Add with content still replaces a non-empty file, as before.
+        let path = dir.path().join("app.py");
+        fs::write(&path, "old\n").unwrap();
+        let (result, _) = run_patch(dir.path(), &wrap_patch("*** Add File: app.py\n+new")).await;
+        result.expect("a non-empty Add replaces the file");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "new\n");
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn test_empty_add_never_wipes_a_non_empty_file_by_windows_path() {
+        let dir = tempdir().unwrap();
+        fs::create_dir(dir.path().join("src")).unwrap();
+        let path = dir.path().join("src").join("llm_client.py");
+        fs::write(&path, "x = 1\r\n").unwrap();
+
+        // `C:\...\src\llm_client.py`: a drive-letter path with backslashes.
+        let patch = wrap_patch(&format!("*** Add File: {}", path.display()));
+        let (result, _) = run_patch(dir.path(), &patch).await;
+        result.expect_err("an empty Add over a non-empty file must fail");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "x = 1\r\n");
     }
 
     #[tokio::test]
