@@ -22,7 +22,8 @@ fn make_temp_workspace(label: &str) -> std::path::PathBuf {
 fn auto_restores_non_empty_python_file_wiped_to_zero_bytes() {
     let dir = make_temp_workspace("zero-byte-restore");
     let target = dir.join("llm_client.py");
-    let original = b"class LLMClient:\n    def chat(self, prompt: str) -> str:\n        return prompt\n";
+    let original =
+        b"class LLMClient:\n    def chat(self, prompt: str) -> str:\n        return prompt\n";
     fs::write(&target, original).expect("write llm_client.py");
 
     let guard = FileTruncationGuard::new();
@@ -144,4 +145,148 @@ fn distinguishes_backup_restore_from_backup_creation_and_inspection() {
         None
     );
     assert_eq!(detect_backup_restore_source("Get-ChildItem *.bak"), None);
+}
+
+#[test]
+fn reads_windows_restore_shapes() {
+    for (cmd, source) in [
+        // cmd's own copy, with switches before the paths.
+        (
+            "copy /Y llm_client.py.bak llm_client.py",
+            "llm_client.py.bak",
+        ),
+        (
+            "copy /-Y /B src\\llm_client.py.bak src\\llm_client.py",
+            "src\\llm_client.py.bak",
+        ),
+        (
+            "xcopy /Y llm_client.py.bak llm_client.py",
+            "llm_client.py.bak",
+        ),
+        // Behind the wrappers a model reaches for from PowerShell.
+        (
+            "cmd /c copy /y llm_client.py.bak llm_client.py",
+            "llm_client.py.bak",
+        ),
+        (
+            "cmd.exe /d /c \"copy /y llm_client.py.bak llm_client.py\"",
+            "llm_client.py.bak",
+        ),
+        (
+            "& cmd /c copy llm_client.py.bak llm_client.py",
+            "llm_client.py.bak",
+        ),
+        (
+            "pwsh -NoProfile -Command \"Copy-Item -LiteralPath llm_client.py.bak -Destination llm_client.py -Force\"",
+            "llm_client.py.bak",
+        ),
+        // Quoted drive-letter paths with spaces stay one path.
+        (
+            "Copy-Item -LiteralPath \"C:\\My Project\\llm_client.py.bak\" -Destination \"C:\\My Project\\llm_client.py\" -Force",
+            "C:\\My Project\\llm_client.py.bak",
+        ),
+        (
+            "Copy-Item 'C:\\My Project\\llm_client.py.bak' 'C:\\My Project\\llm_client.py'",
+            "C:\\My Project\\llm_client.py.bak",
+        ),
+        (
+            "Get-Content -Raw \"D:\\work dir\\llm_client.py.bak\" | Set-Content -NoNewline \"D:\\work dir\\llm_client.py\"",
+            "D:\\work dir\\llm_client.py.bak",
+        ),
+        // A write cmdlet fed by a read, and .NET calls.
+        (
+            "Set-Content -Path .\\llm_client.py -Value (Get-Content -Raw .\\llm_client.py.bak)",
+            ".\\llm_client.py.bak",
+        ),
+        (
+            "[System.IO.File]::Copy('llm_client.py.bak', 'llm_client.py', $true)",
+            "llm_client.py.bak",
+        ),
+        (
+            "[IO.File]::WriteAllText('llm_client.py', [IO.File]::ReadAllText('llm_client.py.bak'))",
+            "llm_client.py.bak",
+        ),
+        (
+            "python -c \"import shutil; shutil.copy('llm_client.py.bak', 'llm_client.py')\"",
+            "llm_client.py.bak",
+        ),
+    ] {
+        assert_eq!(
+            detect_backup_restore_source(cmd).as_deref(),
+            Some(source),
+            "cmd={cmd}"
+        );
+    }
+}
+
+#[test]
+fn windows_backup_creation_is_not_a_restore() {
+    for cmd in [
+        "copy /Y llm_client.py llm_client.py.bak",
+        "cmd /c copy /y llm_client.py llm_client.py.bak",
+        "Copy-Item -LiteralPath \"C:\\My Project\\llm_client.py\" -Destination \"C:\\My Project\\llm_client.py.bak\"",
+        "Get-Content -Raw llm_client.py | Set-Content llm_client.py.bak",
+        "Set-Content -Path llm_client.py.bak -Value (Get-Content -Raw llm_client.py)",
+        "[System.IO.File]::Copy('llm_client.py', 'llm_client.py.bak', $true)",
+        "python -c \"import shutil; shutil.copy('llm_client.py', 'llm_client.py.bak')\"",
+        "del /Q llm_client.py.bak",
+        "dir *.bak",
+    ] {
+        assert_eq!(detect_backup_restore_source(cmd), None, "cmd={cmd}");
+    }
+}
+
+#[test]
+fn blocks_zero_byte_bak_restore_by_quoted_absolute_path_with_spaces() {
+    let dir = make_temp_workspace("quoted-abs");
+    let project = dir.join("My Project");
+    fs::create_dir_all(&project).expect("create project dir");
+    let target = project.join("llm_client.py");
+    let bak = project.join("llm_client.py.bak");
+    fs::write(&target, b"class LLMClient: pass\n").expect("write target");
+    fs::write(&bak, b"").expect("write 0-byte bak");
+
+    let guard = FileTruncationGuard::new();
+    for cmd in [
+        format!(
+            "Copy-Item -LiteralPath \"{}\" -Destination \"{}\" -Force",
+            bak.display(),
+            target.display()
+        ),
+        format!(
+            "cmd /c copy /Y \"{}\" \"{}\"",
+            bak.display(),
+            target.display()
+        ),
+    ] {
+        let err = guard
+            .pre_shell_command(&cmd, Some(&dir))
+            .expect_err("must block 0-byte .bak restore");
+        assert!(err.contains("0 bytes"), "cmd={cmd}: {err}");
+    }
+    assert_eq!(fs::read(&target).unwrap(), b"class LLMClient: pass\n");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(windows)]
+#[test]
+fn blocks_zero_byte_bak_restore_by_relative_backslash_path() {
+    let dir = make_temp_workspace("win-relative");
+    fs::create_dir_all(dir.join("src")).expect("create src");
+    fs::write(dir.join("src").join("llm_client.py"), b"x = 1\r\n").expect("write target");
+    fs::write(dir.join("src").join("llm_client.py.bak"), b"").expect("write 0-byte bak");
+
+    let guard = FileTruncationGuard::new();
+    for cmd in [
+        "copy /Y .\\src\\llm_client.py.bak .\\src\\llm_client.py",
+        "Copy-Item -LiteralPath src\\llm_client.py.bak -Destination src\\llm_client.py -Force",
+    ] {
+        let err = guard
+            .pre_shell_command(cmd, Some(&dir))
+            .expect_err("must block 0-byte .bak restore");
+        assert!(err.contains("0 bytes"), "cmd={cmd}: {err}");
+    }
+
+    let _ = fs::remove_dir_all(&dir);
 }

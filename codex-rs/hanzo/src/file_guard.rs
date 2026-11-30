@@ -251,9 +251,18 @@ fn strip_backup_suffix(token: &str) -> Option<&str> {
 
 /// Detects when `cmd` copies, moves, or redirects *from* a `.bak`/`.backup`/`.orig` file
 /// (as opposed to creating a backup `cp foo.py foo.py.bak` or deleting `rm foo.py.bak`).
+///
+/// Reads the shapes a model uses on Windows as well as POSIX ones: `copy /Y a.py.bak a.py`,
+/// `cmd /c copy ...`, `pwsh -Command "Copy-Item ..."`, quoted paths with spaces
+/// (`"C:\My Project\a.py.bak"`), `Set-Content a.py (Get-Content a.py.bak)` and
+/// `[IO.File]::Copy('a.py.bak', 'a.py', $true)`.
 pub fn detect_backup_restore_source(cmd: &str) -> Option<String> {
+    detect_backup_restore_source_at(cmd, 0)
+}
+
+fn detect_backup_restore_source_at(cmd: &str, depth: usize) -> Option<String> {
     let lower = cmd.to_ascii_lowercase();
-    if !BACKUP_SUFFIXES.iter().any(|suffix| lower.contains(suffix)) {
+    if depth > MAX_NESTING || !BACKUP_SUFFIXES.iter().any(|suffix| lower.contains(suffix)) {
         return None;
     }
 
@@ -262,57 +271,139 @@ pub fn detect_backup_restore_source(cmd: &str) -> Option<String> {
         let seg_trim = segment.trim();
         if let Some((lhs, rhs)) = seg_trim.split_once('|')
             && contains_write_sink(rhs)
+            && let Some(tok) = first_backup_token(lhs)
         {
-            for tok in extract_clean_tokens(lhs) {
-                if is_backup_token(&tok) {
-                    return Some(tok);
-                }
-            }
+            return Some(tok);
         }
-        if let Some((lhs, _rhs)) = split_file_redirection(seg_trim) {
-            for tok in extract_clean_tokens(lhs) {
-                if is_backup_token(&tok) {
-                    return Some(tok);
-                }
-            }
+        if let Some((lhs, _rhs)) = split_file_redirection(seg_trim)
+            && let Some(tok) = first_backup_token(lhs)
+        {
+            return Some(tok);
         }
 
-        // Copy / move commands where the first non-flag path argument (or `-Path` / `-LiteralPath`) is `.bak`.
-        let tokens = extract_clean_tokens(seg_trim);
+        let tokens = shell_tokens(seg_trim);
         if tokens.is_empty() {
             continue;
         }
-        let head = tokens[0].to_ascii_lowercase();
-        let is_copy_or_move = matches!(
-            head.as_str(),
-            "cp" | "mv"
-                | "copy"
-                | "move"
-                | "xcopy"
-                | "copy-item"
-                | "cpi"
-                | "move-item"
-                | "mi"
-        );
-        if is_copy_or_move
-            && let Some(src) = extract_copy_source_arg(&tokens[1..])
+
+        // Copy / move commands where the first non-flag path argument (or `-Path` / `-LiteralPath`) is `.bak`,
+        // including behind `&`, `call`, `cmd /c` and `pwsh -Command`.
+        if let Some(src) = copy_source(&tokens, depth) {
+            return Some(src);
+        }
+
+        let deep = deep_tokens(seg_trim);
+
+        // A write cmdlet fed by a read of the backup: `Set-Content foo.py (Get-Content foo.py.bak -Raw)`.
+        if contains_write_sink(seg_trim)
+            && let Some(src) = read_source(&deep)
             && is_backup_token(&src)
         {
             return Some(src);
         }
 
-        // Inline Python `shutil.copy('foo.py.bak', 'foo.py')` or `Path('foo.py.bak').read_text()`
-        if (lower.contains("shutil.copy")
-            || lower.contains("shutil.move")
-            || lower.contains("read_text")
-            || lower.contains("read_bytes")
-            || lower.contains("open("))
-            && let Some(first_bak) = tokens.into_iter().find(|t| is_backup_token(t))
+        // Copy calls take the source first: `shutil.copy('foo.py.bak', 'foo.py')`,
+        // `[System.IO.File]::Copy('foo.py.bak', 'foo.py', $true)`. Backing up with
+        // `shutil.copy('foo.py', 'foo.py.bak')` is not a restore.
+        if let Some(pos) = deep.iter().position(|t| is_copy_call(t)) {
+            if let Some(src) = deep.get(pos + 1)
+                && is_backup_token(src)
+            {
+                return Some(src.clone());
+            }
+            continue;
+        }
+
+        // Inline reads of a backup: `Path('foo.py.bak').read_text()`, `[IO.File]::ReadAllText('foo.py.bak')`.
+        let seg_lower = seg_trim.to_ascii_lowercase();
+        if [
+            "read_text",
+            "read_bytes",
+            "open(",
+            "readalltext",
+            "readallbytes",
+            "readalllines",
+        ]
+        .iter()
+        .any(|reader| seg_lower.contains(reader))
+            && let Some(first_bak) = deep.into_iter().find(|t| is_backup_token(t))
         {
             return Some(first_bak);
         }
     }
     None
+}
+
+/// How deep the guard reads commands nested in quoted wrapper payloads.
+const MAX_NESTING: usize = 4;
+
+/// The `.bak` source of a copy or move in `tokens`, after skipping the wrappers a model
+/// puts around one. A wrapper whose payload is one quoted string is read as a command of its own.
+fn copy_source(tokens: &[String], depth: usize) -> Option<String> {
+    let mut rest = tokens;
+    loop {
+        let head = rest.first()?.to_ascii_lowercase();
+        let head = head.strip_suffix(".exe").unwrap_or(&head);
+        let switch = match head {
+            "&" | "call" => {
+                rest = &rest[1..];
+                continue;
+            }
+            "cmd" => ["/c", "/k"].as_slice(),
+            "pwsh" | "powershell" => ["-command", "-c"].as_slice(),
+            _ => break,
+        };
+        let at = rest
+            .iter()
+            .position(|t| switch.contains(&t.to_ascii_lowercase().as_str()))?;
+        rest = &rest[at + 1..];
+        if let [payload] = rest
+            && payload.contains(char::is_whitespace)
+        {
+            return detect_backup_restore_source_at(payload, depth + 1);
+        }
+    }
+
+    let head = rest.first()?.to_ascii_lowercase();
+    let head = head.strip_suffix(".exe").unwrap_or(&head);
+    let is_copy_or_move = matches!(
+        head,
+        "cp" | "mv" | "copy" | "move" | "xcopy" | "copy-item" | "cpi" | "move-item" | "mi"
+    );
+    if !is_copy_or_move {
+        return None;
+    }
+    extract_copy_source_arg(&rest[1..]).filter(|src| is_backup_token(src))
+}
+
+/// The file a `Get-Content` / `gc` / `cat` / `type` in `tokens` reads.
+fn read_source(tokens: &[String]) -> Option<String> {
+    let at = tokens.iter().position(|t| {
+        matches!(
+            t.to_ascii_lowercase().as_str(),
+            "get-content" | "gc" | "cat" | "type"
+        )
+    })?;
+    extract_copy_source_arg(&tokens[at + 1..])
+}
+
+fn is_copy_call(token: &str) -> bool {
+    let lower = token.to_ascii_lowercase();
+    [
+        "shutil.copy",
+        "shutil.copy2",
+        "shutil.copyfile",
+        "shutil.move",
+        "::copy",
+        "::move",
+        "::replace",
+    ]
+    .iter()
+    .any(|call| lower.ends_with(call))
+}
+
+fn first_backup_token(text: &str) -> Option<String> {
+    deep_tokens(text).into_iter().find(|t| is_backup_token(t))
 }
 
 fn contains_write_sink(rhs: &str) -> bool {
@@ -358,12 +449,12 @@ fn extract_copy_source_arg(args: &[String]) -> Option<String> {
         }
         if matches!(
             lower.as_str(),
-            "-destination" | "-filter" | "-include" | "-exclude"
+            "-destination" | "-filter" | "-include" | "-exclude" | "-encoding"
         ) {
             i += 2;
             continue;
         }
-        if lower.starts_with('-') {
+        if lower.starts_with('-') || is_windows_switch(&lower) {
             i += 1;
             continue;
         }
@@ -372,15 +463,65 @@ fn extract_copy_source_arg(args: &[String]) -> Option<String> {
     None
 }
 
-fn extract_clean_tokens(text: &str) -> Vec<String> {
+/// A `cmd` switch such as `/Y`, `/-Y` or `/B`: a slash with no further path in it.
+/// `/tmp/a.py.bak` and `/a.py.bak` are paths.
+fn is_windows_switch(token: &str) -> bool {
+    token
+        .strip_prefix('/')
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains(['/', '\\', '.']))
+}
+
+fn is_token_separator(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '(' | ')' | ',' | ';' | '|' | '>' | '<')
+}
+
+/// Splits `text` on whitespace and `( ) , ; | > <`, except inside `'…'` or `"…"`, whose
+/// quotes are dropped so a quoted path with spaces (`"C:\My Project\a.py"`) stays one
+/// token. An unterminated quote runs to the end; PowerShell backticks are trimmed.
+fn shell_tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for raw in text.split(|c: char| {
-        c.is_whitespace() || matches!(c, '(' | ')' | ',' | ';' | '|' | '>' | '<')
-    }) {
-        let trimmed = raw.trim_matches(|c: char| matches!(c, '\'' | '"' | '`'));
-        if !trimmed.is_empty() {
-            out.push(trimmed.to_string());
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for c in text.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => current.push(c),
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if is_token_separator(c) => {
+                if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(c),
         }
+    }
+    if !current.is_empty() {
+        out.push(current);
+    }
+    out.into_iter()
+        .map(|t| t.trim_matches('`').to_string())
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// [`shell_tokens`], plus the tokens of every quoted token that holds a command of its
+/// own (`python -c "import shutil; shutil.copy('a.bak', 'a')"`), each after its parent.
+fn deep_tokens(text: &str) -> Vec<String> {
+    deep_tokens_at(text, 0)
+}
+
+fn deep_tokens_at(text: &str, depth: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for token in shell_tokens(text) {
+        let nested = depth < MAX_NESTING
+            && token.contains(|c: char| is_token_separator(c) || c == '\'' || c == '"');
+        let inner = if nested {
+            deep_tokens_at(&token, depth + 1)
+        } else {
+            Vec::new()
+        };
+        out.push(token);
+        out.extend(inner);
     }
     out
 }
@@ -439,7 +580,7 @@ fn collect_snapshot_files(base_cwd: &Path, cmd: &str) -> Vec<(PathBuf, Vec<u8>)>
     };
 
     // 1. Prioritize explicit file tokens mentioned in `cmd` (plus stripped `.bak` targets).
-    for tok in extract_clean_tokens(cmd) {
+    for tok in deep_tokens(cmd) {
         if tok.contains('.') && !tok.starts_with('-') {
             try_add(resolve_candidate_path(base_cwd, &tok));
             if let Some(stripped) = strip_backup_suffix(&tok) {
