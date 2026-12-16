@@ -404,6 +404,7 @@ pub struct TurnContext {
     /// Retained by background cells so a later active turn cannot replace their grants.
     turn_grants: Arc<StdMutex<TurnGrants>>,
     pub(crate) server_model_warning_emitted: AtomicBool,
+    pub(crate) served_model: Arc<StdMutex<Option<String>>>,
     pub(crate) model_verification_emitted: AtomicBool,
     /// Effective cyber treatment for this turn, including any child-agent inheritance.
     pub(crate) cyber_access_program: Option<CyberAccessProgram>,
@@ -491,6 +492,7 @@ impl TurnContext {
             session_grants: Arc::clone(&self.session_grants),
             turn_grants: Arc::default(),
             server_model_warning_emitted: AtomicBool::new(false),
+            served_model: Arc::new(StdMutex::new(None)),
             model_verification_emitted: AtomicBool::new(false),
             cyber_access_program: None,
         }
@@ -933,6 +935,7 @@ impl TurnContext {
             server_model_warning_emitted: AtomicBool::new(
                 self.server_model_warning_emitted.load(Ordering::Relaxed),
             ),
+            served_model: Arc::clone(&self.served_model),
             model_verification_emitted: AtomicBool::new(
                 self.model_verification_emitted.load(Ordering::Relaxed),
             ),
@@ -1201,6 +1204,7 @@ impl Session {
             session_grants,
             turn_grants: Arc::default(),
             server_model_warning_emitted: AtomicBool::new(false),
+            served_model: Arc::new(StdMutex::new(None)),
             model_verification_emitted: AtomicBool::new(false),
             cyber_access_program: None,
         }

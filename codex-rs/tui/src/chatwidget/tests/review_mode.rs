@@ -392,6 +392,7 @@ async fn failed_turn_completion_preserves_queued_review_start() {
                     misalignment: None,
                 }),
             ),
+            model: None,
         }),
         /*replay_kind*/ None,
     );
@@ -1352,6 +1353,7 @@ async fn interrupted_turn_after_goal_budget_limited_uses_budget_message_snapshot
                     completed_at: None,
                     duration_ms: None,
                 },
+                model: None,
             },
         ),
         /*replay_kind*/ None,

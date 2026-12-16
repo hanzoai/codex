@@ -111,3 +111,51 @@ fn chat_completions_flattens_namespace_tools_and_preserves_roundtrip_metadata() 
         Some("mcp__hanzo__fs")
     );
 }
+
+#[tokio::test]
+async fn chat_stream_prefers_routed_then_hanzo_served_header_over_chunk_model() {
+    use bytes::Bytes;
+    use futures::stream;
+    use http::HeaderMap;
+    use http::HeaderValue;
+
+    let sse_chunk = concat!(
+        "data: {\"id\":\"cmpl_1\",\"model\":\"zen-coder\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let make_stream = |headers: HeaderMap| {
+        let bytes: ByteStream = Box::pin(stream::iter(vec![Ok(Bytes::from(sse_chunk))]));
+        spawn_chat_completions_stream(
+            StreamResponse {
+                status: http::StatusCode::OK,
+                headers,
+                bytes,
+            },
+            Duration::from_secs(5),
+            None,
+            None,
+            ChatToolMetadata::default(),
+        )
+    };
+
+    let mut headers = HeaderMap::new();
+    headers.insert("x-hanzo-served", HeaderValue::from_static("zen7-coder"));
+    headers.insert("x-routed-model", HeaderValue::from_static("zen7-coder-35b-a3b"));
+    let mut rx = make_stream(headers);
+    let mut models = Vec::new();
+    while let Some(ev) = rx.next().await {
+        if let Ok(ResponseEvent::ServerModel(m)) = ev {
+            models.push(m);
+        }
+    }
+    assert_eq!(models, vec!["zen7-coder-35b-a3b".to_string()]);
+
+    let mut rx_fallback = make_stream(HeaderMap::new());
+    let mut fallback_models = Vec::new();
+    while let Some(ev) = rx_fallback.next().await {
+        if let Ok(ResponseEvent::ServerModel(m)) = ev {
+            fallback_models.push(m);
+        }
+    }
+    assert_eq!(fallback_models, vec!["zen-coder".to_string()]);
+}

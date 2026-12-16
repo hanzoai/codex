@@ -340,6 +340,7 @@ pub(super) fn sample_turn_completed_notification(
             completed_at: Some(456),
             duration_ms: Some(1234),
         },
+        model: None,
     })
 }
 

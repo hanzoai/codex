@@ -51,6 +51,7 @@ fn failed_turn_does_not_overwrite_output_last_message_file() {
                 completed_at: Some(0),
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -146,4 +147,36 @@ fn mcp_tool_call_result_preserves_meta_in_jsonl_event() {
         json!({"raw_messages": [{"ref_id": "turn0search0"}]})
     );
     assert!(serialized["item"]["result"].get("meta").is_none());
+}
+
+#[test]
+fn turn_completed_emits_served_model_when_present_and_omits_when_none() {
+    let mut processor = EventProcessorWithJsonOutput::new(/*last_message_path*/ None);
+    let make_notification = |model: Option<&str>| {
+        ServerNotification::TurnCompleted(codex_app_server_protocol::TurnCompletedNotification {
+            thread_id: "thread-1".to_string(),
+            turn: codex_app_server_protocol::Turn {
+                id: "turn-1".to_string(),
+                root_turn_id: None,
+                items_view: codex_app_server_protocol::TurnItemsView::Full,
+                items: Vec::new(),
+                status: TurnStatus::Completed,
+                error: None,
+                started_at: None,
+                completed_at: Some(0),
+                duration_ms: None,
+            },
+            model: model.map(ToString::to_string),
+        })
+    };
+
+    let with_model = processor.collect_thread_events(make_notification(Some("zen7-coder-35b-a3b")));
+    let serialized = serde_json::to_value(&with_model.events[0]).expect("serialize event");
+    assert_eq!(serialized["type"], json!("turn.completed"));
+    assert_eq!(serialized["model"], json!("zen7-coder-35b-a3b"));
+
+    let without_model = processor.collect_thread_events(make_notification(None));
+    let serialized = serde_json::to_value(&without_model.events[0]).expect("serialize event");
+    assert_eq!(serialized["type"], json!("turn.completed"));
+    assert!(serialized.get("model").is_none());
 }

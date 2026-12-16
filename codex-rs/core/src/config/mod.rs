@@ -731,6 +731,9 @@ pub struct Config {
     /// Defaults to `false`.
     pub show_raw_agent_reasoning: bool,
 
+    /// When set to `true`, omit all tool definitions from model requests.
+    pub disable_tools: bool,
+
     /// Base instructions override.
     pub base_instructions: Option<String>,
 
@@ -4695,6 +4698,7 @@ impl Config {
                 .show_raw_agent_reasoning
                 .or(show_raw_agent_reasoning)
                 .unwrap_or(false),
+            disable_tools: cfg.disable_tools.unwrap_or(false),
             guardian_policy_config,
             guardian_policy_revision: 0,
             guardian_extra_policy,

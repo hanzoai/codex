@@ -176,6 +176,7 @@ async fn misalignment_continuation_requires_current_review_and_submits_once() ->
                         }),
                         ..test_turn(&review.turn_id, TurnStatus::Failed, Vec::new())
                     },
+                    model: None,
                 }),
             ],
         ] {

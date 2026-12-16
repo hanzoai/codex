@@ -60,3 +60,81 @@ async fn exec_includes_output_schema_in_request() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exec_json_untrusted_dir_emits_json_error_on_stdout() -> anyhow::Result<()> {
+    let test = test_codex_exec();
+    let assert = test
+        .cmd()
+        .arg("--json")
+        .arg("-C")
+        .arg(test.cwd_path())
+        .arg("hello")
+        .assert()
+        .failure();
+
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout);
+    let first_line = stdout
+        .lines()
+        .next()
+        .expect("expected JSON error event on stdout");
+    let event: Value = serde_json::from_str(first_line)?;
+    assert_eq!(event["type"], "error");
+    assert!(
+        event["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Not inside a trusted directory"),
+        "unexpected error message: {event}"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exec_no_tools_omits_tools_and_emits_served_model_on_turn_completed() -> anyhow::Result<()>
+{
+    let test = test_codex_exec();
+    let server = responses::start_mock_server().await;
+    let body = responses::sse(vec![
+        responses::ev_response_created("resp1"),
+        responses::ev_assistant_message("m1", "{\"verdict\":\"approve\"}"),
+        responses::ev_completed("resp1"),
+    ]);
+    let response_mock = responses::mount_response_once(
+        &server,
+        responses::sse_response(body).insert_header("x-hanzo-served", "zen7-coder-35b-a3b"),
+    )
+    .await;
+
+    let assert = test
+        .cmd_with_server(&server)
+        .arg("--skip-git-repo-check")
+        .arg("--json")
+        .arg("--no-tools")
+        .arg("-C")
+        .arg(test.cwd_path())
+        .arg("-m")
+        .arg("gpt-5.1")
+        .arg("review diff")
+        .assert()
+        .success();
+
+    let request = response_mock.single_request();
+    let payload: Value = request.body_json();
+    let tools = payload
+        .get("tools")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(tools.is_empty(), "expected no tools when --no-tools is set, got {tools:?}");
+
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout);
+    let turn_completed = stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|ev| ev.get("type").and_then(Value::as_str) == Some("turn.completed"))
+        .expect("expected turn.completed JSONL event");
+    assert_eq!(turn_completed["type"], "turn.completed");
+    assert_eq!(turn_completed["model"], "zen7-coder-35b-a3b");
+    Ok(())
+}

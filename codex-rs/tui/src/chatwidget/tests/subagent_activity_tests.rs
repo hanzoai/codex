@@ -206,6 +206,7 @@ async fn terminal_turn_drains_subagents_without_opening_queued_questions() {
             ServerNotification::TurnCompleted(TurnCompletedNotification {
                 thread_id: "thread-1".to_string(),
                 turn: app_server_turn("turn-1", status, /*duration_ms*/ None, error),
+                model: None,
             }),
             /*replay_kind*/ None,
         );

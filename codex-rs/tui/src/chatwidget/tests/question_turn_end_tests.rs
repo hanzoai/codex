@@ -194,6 +194,7 @@ async fn question_turn_end_recovers_collapsed_drafts_on_completion_and_failure()
                         additional_details: None,
                     }),
                 ),
+                model: None,
             }),
             /*replay_kind*/ None,
         );

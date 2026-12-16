@@ -34,6 +34,8 @@ export type Usage = {
 /** Emitted when a turn is completed. Typically right after the assistant's response. */
 export type TurnCompletedEvent = {
   type: "turn.completed";
+  /** Actual model ID reported by the serving backend for this turn, if known. */
+  model?: string;
   usage: Usage;
 };
 

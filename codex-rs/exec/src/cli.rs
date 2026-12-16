@@ -58,6 +58,10 @@ pub struct Cli {
     #[arg(long = "output-schema", value_name = "FILE", global = true)]
     pub output_schema: Option<PathBuf>,
 
+    /// Disable all tools for this run (useful for read-only diff reviews and strict JSON output).
+    #[arg(long = "no-tools", global = true, default_value_t = false)]
+    pub no_tools: bool,
+
     #[clap(skip)]
     pub config_overrides: CliConfigOverrides,
 

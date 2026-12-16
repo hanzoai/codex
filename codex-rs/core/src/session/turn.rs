@@ -1940,7 +1940,9 @@ pub(crate) fn build_prompt(
     let turn_context = &step_context.turn;
     Prompt {
         input,
-        tools: if incremental_tools {
+        tools: if turn_context.config.disable_tools {
+            Vec::new().into()
+        } else if incremental_tools {
             // Hosted tools still require top-level Responses configuration.
             step_context
                 .tool_router
@@ -3574,9 +3576,13 @@ async fn try_run_sampling_request(
                 }
             }
             ResponseEvent::ServerModel(server_model) => {
-                if !turn_context
-                    .server_model_warning_emitted
-                    .load(Ordering::Relaxed)
+                if let Ok(mut guard) = turn_context.served_model.lock() {
+                    *guard = Some(server_model.clone());
+                }
+                if turn_context.provider.info().is_openai()
+                    && !turn_context
+                        .server_model_warning_emitted
+                        .load(Ordering::Relaxed)
                     && sess
                         .maybe_warn_on_server_model_mismatch(&step_context, server_model)
                         .await

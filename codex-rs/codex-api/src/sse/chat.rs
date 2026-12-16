@@ -35,6 +35,8 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio::time::timeout;
 
+const HANZO_ROUTED_MODEL_HEADER: &str = "x-routed-model";
+const HANZO_SERVED_MODEL_HEADER: &str = "x-hanzo-served";
 const OPENAI_MODEL_HEADER: &str = "openai-model";
 const REQUEST_ID_HEADER: &str = "x-request-id";
 const X_CODEX_TURN_STATE_HEADER: &str = "x-codex-turn-state";
@@ -367,11 +369,21 @@ pub(crate) fn spawn_chat_completions_stream(
     meta: ChatToolMetadata,
 ) -> ResponseStream {
     let rate_limit_snapshots = parse_all_rate_limits(&stream_response.headers);
-    let server_model = stream_response
-        .headers
-        .get(OPENAI_MODEL_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(ToString::to_string);
+    let server_model = [
+        HANZO_ROUTED_MODEL_HEADER,
+        HANZO_SERVED_MODEL_HEADER,
+        OPENAI_MODEL_HEADER,
+    ]
+    .into_iter()
+    .find_map(|header| {
+        stream_response
+            .headers
+            .get(header)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(ToString::to_string)
+    });
     let upstream_request_id = stream_response
         .headers
         .get(REQUEST_ID_HEADER)
@@ -386,6 +398,7 @@ pub(crate) fn spawn_chat_completions_stream(
         let _ = turn_state.set(header_value.to_string());
     }
 
+    let header_model_emitted = server_model.is_some();
     let (tx_event, rx_event) = mpsc::channel::<Result<ResponseEvent, ApiError>>(1600);
     tokio::spawn(async move {
         if let Some(model) = server_model {
@@ -400,6 +413,7 @@ pub(crate) fn spawn_chat_completions_stream(
             idle_timeout,
             telemetry,
             meta,
+            header_model_emitted,
         )
         .await;
     });
@@ -418,6 +432,7 @@ async fn process_chat_sse(
     idle_timeout: Duration,
     telemetry: Option<Arc<dyn SseTelemetry>>,
     meta: ChatToolMetadata,
+    header_model_emitted: bool,
 ) {
     let mut stream = stream.eventsource();
     let mut created_sent = false;
@@ -429,7 +444,7 @@ async fn process_chat_sse(
     let mut tool_calls: BTreeMap<usize, ToolCallAccum> = BTreeMap::new();
     let mut latest_usage: Option<TokenUsage> = None;
     let mut finish_reason: Option<String> = None;
-    let mut server_model_emitted = false;
+    let mut server_model_emitted = header_model_emitted;
 
     loop {
         let start = Instant::now();

@@ -107,6 +107,7 @@ pub(crate) struct TurnSummary {
     pub(crate) command_start_times: HashMap<String, i64>,
     pub(crate) last_error: Option<TurnError>,
     pub(crate) last_agent_message: Option<ThreadItem>,
+    pub(crate) served_model: Option<String>,
 }
 
 impl TurnSummary {
@@ -239,6 +240,11 @@ impl ThreadState {
                 started_at: payload.started_at,
                 ..Default::default()
             };
+        }
+        if let EventMsg::RawResponseCompleted(payload) = event
+            && let Some(model) = &payload.served_model
+        {
+            self.turn_summary.served_model = Some(model.clone());
         }
         if let EventMsg::ItemCompleted(payload) = event
             && let CoreTurnItem::AgentMessage(item) = &payload.item

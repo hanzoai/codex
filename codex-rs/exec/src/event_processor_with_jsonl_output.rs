@@ -550,6 +550,7 @@ impl EventProcessorWithJsonOutput {
                         }
                         self.emit_final_message_on_shutdown = true;
                         events.push(ThreadEvent::TurnCompleted(TurnCompletedEvent {
+                            model: notification.model,
                             usage: self.usage_from_last_total(),
                         }));
                         CodexStatus::InitiateShutdown

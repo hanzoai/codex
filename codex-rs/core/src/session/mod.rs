@@ -5731,12 +5731,18 @@ impl Session {
         usage: Option<&TokenUsage>,
         usage_metadata: Option<&ResponseUsageMetadata>,
     ) {
+        let served_model = turn_context
+            .served_model
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
         self.send_event(
             turn_context,
             EventMsg::RawResponseCompleted(RawResponseCompletedEvent {
                 response_id: response_id.to_string(),
                 token_usage: usage.cloned(),
                 usage_metadata: usage_metadata.cloned(),
+                served_model,
             }),
         )
         .await;

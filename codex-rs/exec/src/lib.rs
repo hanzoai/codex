@@ -297,6 +297,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         json: json_mode,
         prompt,
         output_schema: output_schema_path,
+        no_tools,
         mut config_overrides,
     } = cli;
     if cyber_access_program.is_some() {
@@ -365,12 +366,16 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     };
 
     // Parse `-c` overrides from the CLI.
+    if no_tools {
+        config_overrides
+            .raw_overrides
+            .push("disable_tools=true".to_string());
+    }
     let mut cli_kv_overrides = match config_overrides.parse_overrides() {
         Ok(v) => v,
         #[allow(clippy::print_stderr)]
         Err(e) => {
-            eprintln!("Error parsing -c overrides: {e}");
-            std::process::exit(1);
+            exit_with_error(json_mode, &format!("Error parsing -c overrides: {e}"));
         }
     };
 
@@ -1027,7 +1032,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                 // CLI input doesn't track UI element ranges, so none are available here.
                 text_elements: Vec::new(),
             });
-            let output_schema = load_output_schema(output_schema_path.clone());
+            let output_schema = load_output_schema(output_schema_path.clone(), json_mode);
             (
                 InitialOperation::UserTurn {
                     items,
@@ -1049,7 +1054,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                     text: prompt_text.clone(),
                     text_elements: Vec::new(),
                 });
-                let output_schema = load_output_schema(output_schema_path);
+                let output_schema = load_output_schema(output_schema_path, json_mode);
                 (
                     InitialOperation::UserTurn {
                         items,
@@ -1078,7 +1083,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
                 // CLI input doesn't track UI element ranges, so none are available here.
                 text_elements: Vec::new(),
             });
-            let output_schema = load_output_schema(output_schema_path);
+            let output_schema = load_output_schema(output_schema_path, json_mode);
             (
                 InitialOperation::UserTurn {
                     items,
@@ -1095,8 +1100,10 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
         && !dangerously_bypass_approvals_and_sandbox
         && get_git_repo_root(&default_cwd).is_none()
     {
-        eprintln!("Not inside a trusted directory and --skip-git-repo-check was not specified.");
-        std::process::exit(1);
+        exit_with_error(
+            json_mode,
+            "Not inside a trusted directory and --skip-git-repo-check was not specified.",
+        );
     }
 
     // Bind before starting the agent. Sandbox activity cannot redirect the final write.
@@ -2384,28 +2391,42 @@ async fn handle_server_request(
     }
 }
 
-fn load_output_schema(path: Option<PathBuf>) -> Option<Value> {
+fn exit_with_error(json_mode: bool, message: &str) -> ! {
+    if json_mode {
+        let event = crate::exec_events::ThreadEvent::Error(crate::exec_events::ThreadErrorEvent {
+            message: message.to_string(),
+        });
+        if let Ok(line) = serde_json::to_string(&event) {
+            #[allow(clippy::print_stdout)]
+            {
+                println!("{line}");
+            }
+        }
+    }
+    eprintln!("{message}");
+    std::process::exit(1);
+}
+
+fn load_output_schema(path: Option<PathBuf>, json_mode: bool) -> Option<Value> {
     let path = path?;
 
     let schema_str = match std::fs::read_to_string(&path) {
         Ok(contents) => contents,
         Err(err) => {
-            eprintln!(
-                "Failed to read output schema file {}: {err}",
-                path.display()
+            exit_with_error(
+                json_mode,
+                &format!("Failed to read output schema file {}: {err}", path.display()),
             );
-            std::process::exit(1);
         }
     };
 
     match serde_json::from_str::<Value>(&schema_str) {
         Ok(value) => Some(value),
         Err(err) => {
-            eprintln!(
-                "Output schema file {} is not valid JSON: {err}",
-                path.display()
+            exit_with_error(
+                json_mode,
+                &format!("Output schema file {} is not valid JSON: {err}", path.display()),
             );
-            std::process::exit(1);
         }
     }
 }

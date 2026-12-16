@@ -127,6 +127,7 @@ async fn async_question_notification_expires_when_turn_ends() {
                     /*duration_ms*/ None,
                     /*error*/ None,
                 ),
+                model: None,
             }),
             /*replay_kind*/ None,
         );

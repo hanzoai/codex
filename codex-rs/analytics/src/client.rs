@@ -1019,6 +1019,7 @@ fn session_event_to_analytics_notification(
                     duration_ms: completed.duration_ms,
                     ..analytics_turn(&completed.turn_id, status)
                 },
+                model: None,
             })
         }
         EventMsg::TurnAborted(aborted) => {
@@ -1033,6 +1034,7 @@ fn session_event_to_analytics_notification(
                         TurnStatus::Interrupted,
                     )
                 },
+                model: None,
             })
         }
         // Legacy tool events accompany canonical items. Messages, reasoning, and review

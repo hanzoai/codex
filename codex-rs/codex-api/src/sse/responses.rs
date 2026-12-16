@@ -32,6 +32,8 @@ use tracing::trace;
 
 const X_REASONING_INCLUDED_HEADER: &str = "x-reasoning-included";
 const X_CODEX_TURN_STATE_HEADER: &str = "x-codex-turn-state";
+const HANZO_ROUTED_MODEL_HEADER: &str = "x-routed-model";
+const HANZO_SERVED_MODEL_HEADER: &str = "x-hanzo-served";
 const OPENAI_MODEL_HEADER: &str = "openai-model";
 const REQUEST_ID_HEADER: &str = "x-request-id";
 const TRUSTED_ACCESS_FOR_CYBER_VERIFICATION: &str = "trusted_access_for_cyber";
@@ -48,11 +50,21 @@ pub fn spawn_response_stream(
         .get("X-Models-Etag")
         .and_then(|v| v.to_str().ok())
         .map(ToString::to_string);
-    let server_model = stream_response
-        .headers
-        .get(OPENAI_MODEL_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(ToString::to_string);
+    let server_model = [
+        HANZO_ROUTED_MODEL_HEADER,
+        HANZO_SERVED_MODEL_HEADER,
+        OPENAI_MODEL_HEADER,
+    ]
+    .into_iter()
+    .find_map(|header| {
+        stream_response
+            .headers
+            .get(header)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(ToString::to_string)
+    });
     let reasoning_included = stream_response
         .headers
         .get(X_REASONING_INCLUDED_HEADER)

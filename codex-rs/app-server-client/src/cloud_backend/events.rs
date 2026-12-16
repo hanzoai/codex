@@ -49,6 +49,7 @@ pub(super) fn transcript(
             Notification::TurnCompleted(protocol::TurnCompletedNotification {
                 thread_id,
                 turn: turn(summary)?,
+                model: None,
             })
         }
         cloud::TranscriptUpdate::AgentMessageDelta(delta) => {

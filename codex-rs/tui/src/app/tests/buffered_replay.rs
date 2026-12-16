@@ -835,11 +835,13 @@ async fn misalignment_buffered_replay_preserves_input_after_continuation() {
         ServerNotification::TurnCompleted(TurnCompletedNotification {
             thread_id: thread_id.to_string(),
             turn: failed_turn.clone(),
+            model: None,
         }),
         turn_started_notification(thread_id, "continued-turn"),
         ServerNotification::TurnCompleted(TurnCompletedNotification {
             thread_id: thread_id.to_string(),
             turn: continued_turn,
+            model: None,
         }),
     ];
     // Retain the whole stream, only the new turn's delta, or only a post-completion notice.
@@ -903,6 +905,7 @@ async fn misalignment_replay_blocks_when_turn_start_was_evicted() {
             ServerNotification::TurnCompleted(TurnCompletedNotification {
                 thread_id: thread_id.to_string(),
                 turn: failed_turn.clone(),
+                model: None,
             }),
         ),
         // A settings-operation error has a submission ID, not evidence of a new turn.

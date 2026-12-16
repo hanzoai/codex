@@ -1244,6 +1244,7 @@ fn plan_update_emits_started_then_updated_then_completed() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
     assert_eq!(
@@ -1269,6 +1270,7 @@ fn plan_update_emits_started_then_updated_then_completed() {
                 }),
                 ThreadEvent::TurnCompleted(TurnCompletedEvent {
                     usage: Usage::default(),
+                    model: None,
                 }),
             ],
             status: CodexStatus::InitiateShutdown,
@@ -1305,6 +1307,7 @@ fn plan_update_after_completion_starts_new_todo_list_with_new_id() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -1391,6 +1394,7 @@ fn token_usage_update_is_emitted_on_turn_completion() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
     assert_eq!(
@@ -1404,6 +1408,7 @@ fn token_usage_update_is_emitted_on_turn_completion() {
                     output_tokens: 29,
                     reasoning_output_tokens: 7,
                 },
+                model: None,
             })],
             status: CodexStatus::InitiateShutdown,
         }
@@ -1436,6 +1441,7 @@ fn turn_completion_recovers_final_message_from_turn_items() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -1444,6 +1450,7 @@ fn turn_completion_recovers_final_message_from_turn_items() {
         CollectedThreadEvents {
             events: vec![ThreadEvent::TurnCompleted(TurnCompletedEvent {
                 usage: Usage::default(),
+                model: None,
             })],
             status: CodexStatus::InitiateShutdown,
         }
@@ -1526,6 +1533,7 @@ fn turn_completion_reconciles_started_items_from_turn_items() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -1547,6 +1555,7 @@ fn turn_completion_reconciles_started_items_from_turn_items() {
                 }),
                 ThreadEvent::TurnCompleted(TurnCompletedEvent {
                     usage: Usage::default(),
+                    model: None,
                 }),
             ],
             status: CodexStatus::InitiateShutdown,
@@ -1597,6 +1606,7 @@ fn turn_completion_overwrites_stale_final_message_from_turn_items() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -1605,6 +1615,7 @@ fn turn_completion_overwrites_stale_final_message_from_turn_items() {
         CollectedThreadEvents {
             events: vec![ThreadEvent::TurnCompleted(TurnCompletedEvent {
                 usage: Usage::default(),
+                model: None,
             })],
             status: CodexStatus::InitiateShutdown,
         }
@@ -1647,6 +1658,7 @@ fn turn_completion_preserves_streamed_final_message_when_turn_items_are_empty() 
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -1655,6 +1667,7 @@ fn turn_completion_preserves_streamed_final_message_when_turn_items_are_empty() 
         CollectedThreadEvents {
             events: vec![ThreadEvent::TurnCompleted(TurnCompletedEvent {
                 usage: Usage::default(),
+                model: None,
             })],
             status: CodexStatus::InitiateShutdown,
         }
@@ -1706,6 +1719,7 @@ fn failed_turn_clears_stale_final_message() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -1734,6 +1748,7 @@ fn turn_completion_falls_back_to_final_plan_text() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
 
@@ -1742,6 +1757,7 @@ fn turn_completion_falls_back_to_final_plan_text() {
         CollectedThreadEvents {
             events: vec![ThreadEvent::TurnCompleted(TurnCompletedEvent {
                 usage: Usage::default(),
+                model: None,
             })],
             status: CodexStatus::InitiateShutdown,
         }
@@ -1788,6 +1804,7 @@ fn turn_failure_prefers_structured_error_message() {
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         },
     ));
     assert_eq!(

@@ -37,6 +37,7 @@ fn complete_turn(chat: &mut ChatWidget, turn: AppServerTurn) {
         ServerNotification::TurnCompleted(TurnCompletedNotification {
             thread_id: chat.thread_id.map(|id| id.to_string()).unwrap_or_default(),
             turn,
+            model: None,
         }),
         /*replay_kind*/ None,
     );

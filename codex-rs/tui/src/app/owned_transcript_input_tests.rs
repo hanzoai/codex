@@ -218,6 +218,7 @@ fn complete_plan_turn(app: &mut App) {
                 status: TurnStatus::Completed,
                 ..turn
             },
+            model: None,
         }),
     ] {
         app.chat_widget

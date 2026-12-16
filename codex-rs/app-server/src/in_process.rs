@@ -1147,6 +1147,7 @@ mod tests {
                     completed_at: Some(0),
                     duration_ms: None,
                 },
+                model: None,
             })
         ));
         assert!(server_notification_requires_delivery(

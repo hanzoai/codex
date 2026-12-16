@@ -151,3 +151,11 @@ fn worktree_flag_is_accepted_before_fork_subcommand() {
     assert!(cli.worktree);
     assert!(matches!(cli.command, Some(Command::Fork(_))));
 }
+
+#[test]
+fn no_tools_flag_is_accepted_globally() {
+    let cli = Cli::try_parse_from(["codex-exec", "--no-tools", "--json", "review diff"])
+        .expect("--no-tools should parse");
+    assert!(cli.no_tools);
+    assert!(cli.json);
+}

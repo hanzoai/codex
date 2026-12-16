@@ -118,6 +118,7 @@ async fn compaction_status_clears_when_turn_ends_without_item_completion() {
                 turn: app_server_turn(
                     "turn-1", status, /*duration_ms*/ None, /*error*/ None,
                 ),
+                model: None,
             }),
             /*replay_kind*/ None,
         );

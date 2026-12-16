@@ -1003,6 +1003,7 @@ async fn live_app_server_turn_completed_clears_working_status_after_answer_item(
                 completed_at: Some(0),
                 duration_ms: None,
             },
+            model: None,
         }),
         /*replay_kind*/ None,
     );
@@ -1715,6 +1716,7 @@ async fn live_app_server_failed_turn_does_not_duplicate_error_history() {
                 completed_at: Some(0),
                 duration_ms: None,
             },
+            model: None,
         }),
         /*replay_kind*/ None,
     );
@@ -1796,6 +1798,7 @@ async fn live_app_server_turn_completion_repairs_dropped_message_deltas() {
         ServerNotification::TurnCompleted(TurnCompletedNotification {
             thread_id: "thread-1".to_string(),
             turn: completed_turn,
+            model: None,
         }),
         /*replay_kind*/ None,
     );

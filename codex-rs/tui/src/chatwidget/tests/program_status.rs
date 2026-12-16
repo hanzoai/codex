@@ -53,6 +53,7 @@ async fn program_status_tracks_live_results_and_resolved_approvals() {
                 /*duration_ms*/ None,
                 /*error*/ None,
             ),
+            model: None,
         }),
         /*replay_kind*/ None,
     );

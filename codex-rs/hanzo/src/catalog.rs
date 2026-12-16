@@ -40,7 +40,7 @@ const fn alias(slug: &'static str, name: &'static str, vision: bool) -> Model {
     }
 }
 
-/// Ordered Enso first, then Zen 6 -> Zen 5 -> Zen.
+/// Ordered Enso first, then Zen 7 -> Zen 6 -> Zen 5 -> Zen.
 pub const MODELS: &[Model] = &[
     // 1. Hanzo Enso (orchestrated & hybrid)
     model("enso-auto", "Enso Auto", true),
@@ -51,7 +51,12 @@ pub const MODELS: &[Model] = &[
     model("enso-flash", "Enso Flash", true),
     model("enso-free", "Enso Free", true),
     model("hybrid/auto", "Hybrid Auto", true),
-    // 2. Hanzo Zen 6
+    // 2. Hanzo Zen 7
+    model("zen7", "Zen 7", true),
+    model("zen7-coder", "Zen 7 Coder", true),
+    model("zen7-cyber", "Zen 7 Cyber", true),
+    model("zen7-mini", "Zen 7 Mini", true),
+    // 3. Hanzo Zen 6
     model("zen6", "Zen 6", true),
     model("zen6-max", "Zen 6 Max", true),
     model("zen6-coder", "Zen 6 Coder", true),
@@ -77,6 +82,7 @@ pub const MODELS: &[Model] = &[
     alias("hanzo/enso", "Enso", true),
     alias("hanzo/hybrid", "Hybrid Auto", true),
     alias("hanzo/zen", "Zen", true),
+    alias("zen-coder", "Zen Coder", true),
     alias("hybrid", "Hybrid Auto", true),
     alias("enso-hybrid", "Enso Hybrid", true),
     alias("zen-hybrid", "Zen Hybrid", true),
@@ -237,12 +243,15 @@ mod tests {
     #[test]
     fn enso_sorts_before_zen_and_zen_before_third_party() {
         assert!(picker_priority("enso-auto") < picker_priority("enso"));
-        assert!(picker_priority("enso-free") < picker_priority("zen6"));
-        assert!(picker_priority("hybrid/auto") < picker_priority("zen6"));
+        assert!(picker_priority("enso-free") < picker_priority("zen7"));
+        assert!(picker_priority("hybrid/auto") < picker_priority("zen7"));
+        assert!(picker_priority("zen7") < picker_priority("zen6"));
         assert!(picker_priority("zen6") < picker_priority("zen6-nano"));
         assert!(picker_priority("zen6-nano") < picker_priority("zen5"));
         assert!(picker_priority("zen-free") < picker_priority("anthropic/claude-sonnet-4-6"));
         assert!(picker_priority("zen-free") < picker_priority("openai/gpt-5"));
+        assert_eq!(find("zen7-coder").expect("zen7-coder").window, 1_000_000);
+        assert_eq!(find("zen-coder").expect("zen-coder alias").window, 1_000_000);
     }
 
     #[test]

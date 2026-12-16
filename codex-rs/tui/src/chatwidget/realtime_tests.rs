@@ -144,6 +144,7 @@ fn finish_turn(
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         }),
         /*replay_kind*/ None,
     );

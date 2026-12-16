@@ -310,6 +310,7 @@ async fn switching_agent_threads_preserves_backend_voice_and_routes_pending_spee
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         }),
     )));
     let speech = ops.try_recv()?;
@@ -946,6 +947,7 @@ async fn unrendered_buffered_items_do_not_consume_retained_captions() {
                     completed_at: None,
                     duration_ms: None,
                 },
+                model: None,
             },
         )))
     };
@@ -1157,6 +1159,7 @@ async fn inactive_caption_precedes_later_buffered_turn_without_start_event() {
                         TurnStatus::Completed,
                         vec![test_agent_message("later-answer", "Later typed question")],
                     ),
+                    model: None,
                 }),
             )));
         app.replay_thread_snapshot(snapshot, /*resume_restored_queue*/ false);
@@ -1232,6 +1235,7 @@ async fn rejected_realtime_speech_restores_the_delegated_final_answer() -> Resul
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         }),
     )));
     let speech = ops.try_recv()?;
@@ -1332,6 +1336,7 @@ async fn switching_threads_retains_undelivered_voice_answer_after_replay_evictio
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         }),
     )));
     let speech = ops.try_recv()?;
@@ -1619,6 +1624,7 @@ async fn delegated_final_speech_reaches_app_server_once_and_stale_speech_is_reje
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         }),
     )));
 
@@ -1697,6 +1703,7 @@ async fn delegated_final_speech_reaches_app_server_once_and_stale_speech_is_reje
                 completed_at: None,
                 duration_ms: None,
             },
+            model: None,
         }),
     )));
     let queued = ops.try_recv()?;

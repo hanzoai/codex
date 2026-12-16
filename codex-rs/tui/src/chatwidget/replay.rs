@@ -248,6 +248,7 @@ impl ChatWidget {
                             completed_at,
                             duration_ms,
                         },
+                        model: None,
                     },
                     Some(replay_kind),
                 );

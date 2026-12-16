@@ -5148,6 +5148,7 @@ async fn handle_start_side_seeds_navigation_before_thread_started() -> Result<()
                 duration_ms: Some(1),
                 ..test_turn(turn, TurnStatus::Completed, vec![item])
             },
+            model: None,
         }),
     )
     .await?;
@@ -10198,6 +10199,7 @@ fn turn_completed_notification(
             duration_ms: Some(1),
             ..test_turn(turn_id, status, Vec::new())
         },
+        model: None,
     })
 }
 

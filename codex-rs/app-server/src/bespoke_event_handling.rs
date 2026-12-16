@@ -1221,6 +1221,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                         started_at: aborted.started_at,
                         completed_at: aborted.completed_at,
                         duration_ms: aborted.duration_ms,
+                        served_model: None,
                     },
                     &outgoing,
                 )
@@ -1392,6 +1393,7 @@ struct TurnCompletionMetadata {
     started_at: Option<i64>,
     completed_at: Option<i64>,
     duration_ms: Option<i64>,
+    served_model: Option<String>,
 }
 
 async fn emit_turn_completed_with_status(
@@ -1417,6 +1419,7 @@ async fn emit_turn_completed_with_status(
             completed_at: turn_completion_metadata.completed_at,
             duration_ms: turn_completion_metadata.duration_ms,
         },
+        model: turn_completion_metadata.served_model,
     };
     outgoing
         .send_server_notification(ServerNotification::TurnCompleted(notification))
@@ -1597,6 +1600,7 @@ async fn handle_turn_complete(
             started_at: turn_summary.started_at,
             completed_at: turn_complete_event.completed_at,
             duration_ms: turn_complete_event.duration_ms,
+            served_model: turn_summary.served_model,
         },
         outgoing,
     )
@@ -1628,6 +1632,7 @@ async fn handle_turn_interrupted(
             started_at: turn_summary.started_at,
             completed_at: turn_aborted_event.completed_at,
             duration_ms: turn_aborted_event.duration_ms,
+            served_model: turn_summary.served_model,
         },
         outgoing,
     )
