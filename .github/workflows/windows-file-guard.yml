@@ -1,0 +1,32 @@
+name: Windows file guard tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'codex-rs/hanzo/**'
+      - 'codex-rs/apply-patch/**'
+      - '.github/workflows/windows-file-guard.yml'
+  pull_request:
+    paths:
+      - 'codex-rs/hanzo/**'
+      - 'codex-rs/apply-patch/**'
+      - '.github/workflows/windows-file-guard.yml'
+  workflow_dispatch:
+
+jobs:
+  windows-tests:
+    name: Windows cfg(windows) file_guard & apply-patch
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: codex-rs
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582 # 1.95.0
+      - name: Run codex-apply-patch tests on Windows
+        run: cargo test -p codex-apply-patch --lib
+      - name: Run hanzo file_guard tests on Windows
+        run: cargo test -p hanzo --lib file_guard
