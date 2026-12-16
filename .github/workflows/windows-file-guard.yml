@@ -18,10 +18,15 @@ jobs:
   windows-tests:
     name: Windows cfg(windows) file_guard & apply-patch
     runs-on: windows-latest
+    env:
+      CARGO_HOME: C:\c
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     defaults:
       run:
         working-directory: codex-rs
     steps:
+      - name: Enable Windows git long paths
+        run: git config --global core.longpaths true
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
