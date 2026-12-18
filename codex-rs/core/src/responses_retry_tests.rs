@@ -168,3 +168,170 @@ fn slow_down_waits_out_rate_limits_and_capacity_exhaustion_including_retry_limit
         assert_eq!(slow_down(&unexpected(terminal), true), None);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn output_schema_bounds_hanzo_post_retry_recovery_waits() {
+    let (session, mut turn_context) = make_session_and_context().await;
+    let mut config = (*turn_context.config).clone();
+    config.model_provider_id = "hanzo".to_string();
+    turn_context.config = Arc::new(config);
+    turn_context.final_output_json_schema = Some(serde_json::json!({
+        "type": "object",
+        "properties": { "ok": { "type": "boolean" } },
+        "required": ["ok"],
+        "additionalProperties": false
+    }));
+    let step_context = StepContext::for_test(Arc::new(turn_context));
+    let mut client_session = session.services.model_client.new_session();
+    // Simulate HTTP transport (already past any WebSocket->HTTPS fallback).
+    let _ = client_session.try_switch_fallback_transport(
+        &step_context.session_telemetry,
+        step_context.turn.model_info(),
+    );
+    let max_retries = 2;
+    let mut retry_state = ResponsesStreamRetryState {
+        retries: max_retries,
+        ..Default::default()
+    };
+
+    let make_500 = || -> CodexErr {
+        CodexErrorDetails::UnexpectedStatus(UnexpectedResponseError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            body: "schema unsupported".to_string(),
+            user_message: None,
+            url: None,
+            cf_ray: None,
+            request_id: None,
+            identity_authorization_error: None,
+            identity_error_code: None,
+        })
+        .into()
+    };
+
+    for expected_waits in 1..=2 {
+        handle_response_stream_error(
+            &mut retry_state,
+            max_retries,
+            make_500(),
+            &mut client_session,
+            &session,
+            &step_context,
+            ResponsesStreamRequest::Sampling,
+        )
+        .await
+        .expect("bounded recovery wait should succeed before cap");
+        assert_eq!(retry_state.waits, expected_waits);
+    }
+
+    let terminal = handle_response_stream_error(
+        &mut retry_state,
+        max_retries,
+        make_500(),
+        &mut client_session,
+        &session,
+        &step_context,
+        ResponsesStreamRequest::Sampling,
+    )
+    .await;
+    assert!(
+        terminal.is_err(),
+        "output_schema turn must terminate instead of looping infinitely on Hanzo 5xx"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn output_schema_bounds_hanzo_slow_down_waits_on_retry_limit() {
+    let (session, mut turn_context) = make_session_and_context().await;
+    let mut config = (*turn_context.config).clone();
+    config.model_provider_id = "hanzo".to_string();
+    turn_context.config = Arc::new(config);
+    turn_context.final_output_json_schema = Some(serde_json::json!({ "type": "object" }));
+    let step_context = StepContext::for_test(Arc::new(turn_context));
+    let mut client_session = session.services.model_client.new_session();
+    let mut retry_state = ResponsesStreamRetryState::default();
+
+    let make_retry_limit_500 = || -> CodexErr {
+        CodexErrorDetails::RetryLimit(RetryLimitReachedError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            request_id: None,
+        })
+        .into()
+    };
+
+    for expected_waits in 1..=2 {
+        handle_response_stream_error(
+            &mut retry_state,
+            /*max_retries*/ 2,
+            make_retry_limit_500(),
+            &mut client_session,
+            &session,
+            &step_context,
+            ResponsesStreamRequest::Sampling,
+        )
+        .await
+        .expect("bounded slow_down wait should succeed before cap");
+        assert_eq!(retry_state.waits, expected_waits);
+    }
+
+    let terminal = handle_response_stream_error(
+        &mut retry_state,
+        /*max_retries*/ 2,
+        make_retry_limit_500(),
+        &mut client_session,
+        &session,
+        &step_context,
+        ResponsesStreamRequest::Sampling,
+    )
+    .await;
+    assert!(
+        terminal.is_err(),
+        "output_schema turn must terminate after slow_down cap on RetryLimit(500)"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn hanzo_sampling_without_output_schema_continues_recovery_wait() {
+    let (session, mut turn_context) = make_session_and_context().await;
+    let mut config = (*turn_context.config).clone();
+    config.model_provider_id = "hanzo".to_string();
+    turn_context.config = Arc::new(config);
+    assert!(turn_context.final_output_json_schema.is_none());
+    let step_context = StepContext::for_test(Arc::new(turn_context));
+    let mut client_session = session.services.model_client.new_session();
+    // Simulate HTTP transport (already past any WebSocket->HTTPS fallback).
+    let _ = client_session.try_switch_fallback_transport(
+        &step_context.session_telemetry,
+        step_context.turn.model_info(),
+    );
+    let max_retries = 2;
+    let mut retry_state = ResponsesStreamRetryState {
+        retries: max_retries,
+        waits: 5,
+        ..Default::default()
+    };
+
+    let err: CodexErr = CodexErrorDetails::UnexpectedStatus(UnexpectedResponseError {
+        status: StatusCode::INTERNAL_SERVER_ERROR,
+        body: "transient".to_string(),
+        user_message: None,
+        url: None,
+        cf_ray: None,
+        request_id: None,
+        identity_authorization_error: None,
+        identity_error_code: None,
+    })
+    .into();
+
+    handle_response_stream_error(
+        &mut retry_state,
+        max_retries,
+        err,
+        &mut client_session,
+        &session,
+        &step_context,
+        ResponsesStreamRequest::Sampling,
+    )
+    .await
+    .expect("non-schema Hanzo turn should still wait for server recovery");
+    assert_eq!(retry_state.waits, 6);
+}

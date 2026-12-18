@@ -170,11 +170,9 @@ pub(crate) async fn handle_response_stream_error(
     let hanzo_sampling = is_hanzo_sampling(turn_context, request);
     // Do not wait forever on repeated server errors when a structured output schema is active:
     // some upstreams deterministically return 5xx/408 on incompatible json_schema constraints.
-    let allow_unbounded_slow_down = turn_context.final_output_json_schema.is_none()
-        || retry_state.waits < 2;
-    if allow_unbounded_slow_down
-        && let Some(reason) = slow_down(&err, hanzo_sampling)
-    {
+    let allow_unbounded_slow_down =
+        turn_context.final_output_json_schema.is_none() || retry_state.waits < 2;
+    if allow_unbounded_slow_down && let Some(reason) = slow_down(&err, hanzo_sampling) {
         wait_for_recovery(retry_state, &err, reason, sess, turn_context, operation).await;
         return Ok(());
     }
@@ -265,7 +263,7 @@ pub(crate) async fn handle_response_stream_error(
         return Ok(());
     }
 
-    if hanzo_sampling {
+    if hanzo_sampling && allow_unbounded_slow_down {
         wait_for_recovery(
             retry_state,
             &err,
