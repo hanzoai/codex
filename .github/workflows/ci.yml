@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-and-test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Verify library-only crate (zero binary targets)
+        shell: bash
+        run: |
+          python3 -c '
+          import json, subprocess, sys
+          meta = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version=1"]))
+          pkg = next(p for p in meta["packages"] if p["name"] == "hanzo-codex")
+          bins = [t for t in pkg["targets"] if "bin" in t["kind"]]
+          libs = [t for t in pkg["targets"] if "lib" in t["kind"]]
+          deps = {d["name"] for d in pkg["dependencies"]}
+          assert len(bins) == 0, f"expected 0 bin targets, found {bins}"
+          assert len(libs) == 1, f"expected 1 lib target, found {libs}"
+          assert "hanzo-gen" in deps, f"expected hanzo-gen dependency, found {deps}"
+          print("OK: library-only crate hanzo-codex depends on hanzo-gen with 0 bin targets")
+          '
+
+      - name: Check
+        run: cargo check --all-targets
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --all-targets

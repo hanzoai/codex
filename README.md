@@ -1,81 +1,64 @@
-<p align="center"><strong>Codex CLI</strong> is a coding agent from OpenAI that runs locally on your computer.
-<p align="center">
-  <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI splash" width="80%" />
-</p>
-</br>
-If you want Codex in your code editor (VS Code, Cursor, Windsurf), <a href="https://developers.openai.com/codex/ide">install in your IDE.</a>
-</br>If you want the desktop app experience, run <code>codex app</code> or visit <a href="https://chatgpt.com/codex?app-landing-page=true">the Codex App page</a>.
-</br>If you are looking for the <em>cloud-based agent</em> from OpenAI, <strong>Codex Web</strong>, go to <a href="https://chatgpt.com/codex">chatgpt.com/codex</a>.</p>
+# `hanzo-codex`
 
----
+**Library-only** Rust coding-agent package built on top of [`hanzoai/gen`](https://github.com/hanzoai/gen) (`hanzo-gen`).
 
-## Quickstart
+`hanzoai/codex` emits **zero standalone binaries** (`[lib]` only). Use the native Hanzo stack for executables and UIs:
 
-### Installing and running Codex CLI
+- **CLI & Agent Runtime**: [`hanzoai/cli`](https://github.com/hanzoai/cli) (`hanzo`) and [`hanzoai/gen`](https://github.com/hanzoai/gen) (`gen`)
+- **Interactive Dev App / GUI**: [`hanzoai/dev`](https://github.com/hanzoai/dev)
 
-Run the following on Mac or Linux to install Codex CLI:
+## What This Crate Provides
 
-```shell
-curl -fsSL https://chatgpt.com/codex/install.sh | sh
+`hanzo-codex` layers Hanzo's battle-tested coding-agent building blocks directly on top of `hanzo-gen`:
+
+| Module | Purpose |
+| --- | --- |
+| [`agent`](src/agent.rs) | `CodexCodingAgent` builder/facade running sessions via `hanzo-gen` (Zen 7 catalog, `--no-tools`, MCP attachment, sandbox policy, structured output validation, JSONL event synthesis) |
+| [`catalog`](src/catalog.rs) | Hanzo Enso & Zen 7 / Zen 6 / Zen 5 chat model catalog, context windows, first-party classification, and service-tier guard |
+| [`protocol`](src/protocol.rs) | Codex-compatible `ThreadEvent` JSONL schema (`thread.started`, `turn.started`, `item.completed`, `turn.completed` with served `model`, `turn.waiting`, `error`), pre-flight JSON error helpers, and bidirectional mapping with `hanzo_gen::event::Mapped` |
+| [`schema`](src/schema.rs) | `--output-schema` JSON Schema loading/validation (`OutputSchemaValidator`) and bounded Hanzo retry/recovery policy (`RetryPolicy`) preventing unbounded retry loops on deterministic upstream 5xx/408 errors |
+| [`guard`](src/guard/mod.rs) | Windows & POSIX `FileTruncationGuard` (0-byte auto-restore & `.bak` loop circuit breaker), empty-`Add` wipe guard, repeated-tool-step `ToolLoopBreaker` (one recovery reminder + deterministic halt), and PowerShell `-EncodedCommand` / CLIXML helpers |
+| [`mcp`](src/mcp.rs) | Canonical 19-tool `hanzo-mcp` catalog constants and `/v1/chat/completions` namespace tool flattening + reverse resolution |
+
+## Usage
+
+Add `hanzo-codex` to your `Cargo.toml`:
+
+```toml
+[dependencies]
+hanzo-codex = { git = "https://github.com/hanzoai/codex" }
 ```
 
-Run the following on Windows to install Codex CLI:
+```rust,no_run
+use std::sync::Arc;
+use hanzo_codex::{CodexCodingAgent, SandboxPolicy};
+use hanzo_codex::hanzo_gen::{Root, embedded::StaticHost};
 
-```shell
-powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"
+# async fn example() -> anyhow::Result<()> {
+let agent = CodexCodingAgent::builder()
+    .model("zen7-coder")
+    .cwd("/path/to/repo")
+    .sandbox(SandboxPolicy::WorkspaceWrite)
+    .mcp(true)
+    .build()?;
+
+let host = Arc::new(StaticHost::local("http://127.0.0.1:36900"));
+let outcome = agent.run_turn(host, "Add unit tests for the parser").await?;
+for line in outcome.to_jsonl()? {
+    println!("{line}");
+}
+# Ok(())
+# }
 ```
 
-The standalone installers download from `https://releases.openai.com/codex` by default and fall back to GitHub Releases if a metadata or asset download is unavailable. To force GitHub Releases, set `CODEX_INSTALLER_USE_RELEASES_OPENAI_COM` to `false` (`0` and `no` are also accepted):
+## Verification
 
-```shell
-curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_INSTALLER_USE_RELEASES_OPENAI_COM=false sh
+```bash
+cargo check --all-targets
+cargo clippy --all-targets -- -D warnings
+cargo test --all-targets
 ```
 
-```powershell
-$env:CODEX_INSTALLER_USE_RELEASES_OPENAI_COM='false'; irm https://chatgpt.com/codex/install.ps1 | iex
-```
+## License
 
-Codex CLI can also be installed via the following package managers:
-
-```shell
-# Install using npm
-npm install -g @openai/codex
-```
-
-```shell
-# Install using Homebrew
-brew install --cask codex
-```
-
-Then simply run `codex` to get started.
-
-<details>
-<summary>You can also go to the <a href="https://github.com/openai/codex/releases/latest">latest GitHub Release</a> and download the appropriate binary for your platform.</summary>
-
-Each GitHub Release contains many executables, but in practice, you likely want one of these:
-
-- macOS
-  - Apple Silicon/arm64: `codex-aarch64-apple-darwin.tar.gz`
-  - x86_64 (older Mac hardware): `codex-x86_64-apple-darwin.tar.gz`
-- Linux
-  - x86_64: `codex-x86_64-unknown-linux-musl.tar.gz`
-  - arm64: `codex-aarch64-unknown-linux-musl.tar.gz`
-
-Each archive contains a single entry with the platform baked into the name (e.g., `codex-x86_64-unknown-linux-musl`), so you likely want to rename it to `codex` after extracting it.
-
-</details>
-
-### Using Codex with your ChatGPT plan
-
-Run `codex` and select **Sign in with ChatGPT**. We recommend signing into your ChatGPT account to use Codex as part of your Plus, Pro, Business, Edu, or Enterprise plan. [Learn more about what's included in your ChatGPT plan](https://help.openai.com/en/articles/11369540-codex-in-chatgpt).
-
-You can also use Codex with an API key, but this requires [additional setup](https://developers.openai.com/codex/auth#sign-in-with-an-api-key).
-
-## Docs
-
-- [**Codex Documentation**](https://developers.openai.com/codex)
-- [**Contributing**](./docs/contributing.md)
-- [**Installing & building**](./docs/install.md)
-- [**Open source fund**](./docs/open-source-fund.md)
-
-This repository is licensed under the [Apache-2.0 License](LICENSE).
+Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
