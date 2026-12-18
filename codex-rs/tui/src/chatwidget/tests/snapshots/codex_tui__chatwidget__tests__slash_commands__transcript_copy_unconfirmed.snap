@@ -1,8 +1,0 @@
----
-source: tui/src/chatwidget/tests/slash_commands.rs
-expression: "normalize_snapshot_paths(render_bottom_popup(&chat, 80))"
----
-▶ Ask Hanzo to do anything
-
-/tmp/project
-Copy unconfirmed; /export saves chat
